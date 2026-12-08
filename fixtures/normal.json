@@ -1,0 +1,49 @@
+{
+  "scenarios": [
+    {
+      "name": "direct-route-care",
+      "entry": "direct",
+      "feature": "route",
+      "service": "care",
+      "day": 1,
+      "minutes": 600,
+      "mode": "stepfree",
+      "from": "gate",
+      "samples": 1,
+      "width": 1100,
+      "height": 800,
+      "textScale": 1,
+      "cpu": 1,
+      "latency": 5,
+      "throughput": 50000
+    },
+    {
+      "name": "direct-slots-care",
+      "entry": "direct",
+      "feature": "slots",
+      "service": "care",
+      "day": 1,
+      "minutes": 600,
+      "people": 1,
+      "samples": 1,
+      "width": 1100,
+      "height": 800,
+      "textScale": 1,
+      "cpu": 1,
+      "latency": 5,
+      "throughput": 50000
+    },
+    {
+      "name": "home-catalog",
+      "entry": "home",
+      "service": "care",
+      "samples": 1,
+      "width": 1100,
+      "height": 800,
+      "textScale": 1,
+      "cpu": 1,
+      "latency": 5,
+      "throughput": 50000
+    }
+  ]
+}

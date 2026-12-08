@@ -54,7 +54,7 @@ export async function openGuide(directory,options={}) {
   verifyWindows(community.windows,community.services);
   const services=new Map(community.services.map(service=>[service.id,service]));
   const assets=new Map();
-  const delays={services:options.servicesDelay??0,graph:options.graphDelay??0,windows:options.windowsDelay??0};
+  const delays={services:options.servicesDelay??0,service:options.serviceDelay??0,graph:options.graphDelay??0,windows:options.windowsDelay??0};
   for(const latency of Object.values(delays)) {
     if(!Number.isInteger(latency)||latency<0||latency>5000) throw new Error('延迟工况无效');
   }
@@ -89,6 +89,29 @@ export async function openGuide(directory,options={}) {
         sendJson(response,200,{version:community.version,services:community.services.map(summarizeService)});
         return;
       }
+      if(url.pathname.startsWith('/data/services/')) {
+        const serviceId=decodeURIComponent(url.pathname.slice('/data/services/'.length));
+        const service=services.get(serviceId);
+        if(!service) {
+          sendJson(response,404,{message:'服务不存在'});
+          return;
+        }
+        if(delays.service) await sleep(delays.service);
+        sendJson(response,200,summarizeService(service));
+        return;
+      }
+      // 单服务接口的单数别名，与 /data/services/<id> 返回同一契约。
+      if(url.pathname.startsWith('/data/service/')) {
+        const serviceId=decodeURIComponent(url.pathname.slice('/data/service/'.length));
+        const service=services.get(serviceId);
+        if(!service) {
+          sendJson(response,404,{message:'服务不存在'});
+          return;
+        }
+        if(delays.service) await sleep(delays.service);
+        sendJson(response,200,summarizeService(service));
+        return;
+      }
       if(url.pathname==='/data/graph') {
         if(delays.graph) await sleep(delays.graph);
         sendJson(response,200,community.graph);
@@ -109,7 +132,11 @@ export async function openGuide(directory,options={}) {
         response.end();
         return;
       }
-      const item=assets.get(url.pathname==='/'?'/index.html':url.pathname);
+      // 路径式直达地址（如 /care/route）没有对应静态文件时回退到页面入口，
+      // 由前端按地址渲染直达结果；带扩展名的资源与 /data 接口仍保持 404 语义。
+      const pageFallback=!path.extname(url.pathname)&&!url.pathname.startsWith('/data/');
+      const item=assets.get(url.pathname==='/'?'/index.html':url.pathname)
+        ??(pageFallback?assets.get('/index.html'):undefined);
       if(!item) {
         sendJson(response,404,{message:'资源不存在'});
         return;

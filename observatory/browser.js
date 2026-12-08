@@ -4,6 +4,7 @@ import {openGuide} from '../delivery/http.js';
 import {listServices,timeLabel} from '../domain/community.js';
 import {makeNetwork,eligibleJourney} from '../domain/journey.js';
 import {availableWindows} from '../domain/appointments.js';
+import {buildDirectUrl} from '../domain/deeplink.js';
 import {observationInit,readObservation,calculateTrace} from './trace.js';
 
 const executable='/ms-playwright/chromium-1194/chrome-linux/chrome';
@@ -52,12 +53,7 @@ async function openFeature(page,kind) {
   await visualSettled(page);
 }
 
-async function routeInteraction(page,spec,community,service) {
-  await openFeature(page,'route');
-  await page.locator('#origin').selectOption(spec.from);
-  await page.locator('#mode').selectOption(spec.mode);
-  await page.locator('#calculate-route').click();
-  await visualSettled(page);
+async function assertRouteResult(page,spec,community,service) {
   const route=eligibleJourney(makeNetwork(community.graph),service,{...spec,from:spec.from});
   const result=page.locator('#route-result');
   equal(await result.getAttribute('data-route-status'),route.status,'路线资格');
@@ -81,10 +77,30 @@ async function routeInteraction(page,spec,community,service) {
   };
 }
 
-async function timetableInteraction(page,spec,community,service,route) {
-  await openFeature(page,'slots');
-  await page.locator('#people').fill(String(spec.people));
-  await page.locator('#refresh-slots').click();
+async function recalcRoute(page,spec) {
+  await page.locator('#origin').selectOption(spec.from);
+  await page.locator('#mode').selectOption(spec.mode);
+  await page.locator('#calculate-route').click();
+  await visualSettled(page);
+}
+
+async function routeInteraction(page,spec,community,service) {
+  await openFeature(page,'route');
+  await recalcRoute(page,spec);
+  return assertRouteResult(page,spec,community,service);
+}
+
+async function directRouteCheck(page,spec,community,service) {
+  // 直达首屏的自动计算必须已经是地址条件对应的结果，无需先进列表或重复选择。
+  await visualSettled(page);
+  const first=await assertRouteResult(page,spec,community,service);
+  await recalcRoute(page,spec);
+  const again=await assertRouteResult(page,spec,community,service);
+  equal(again,first,'直达路线刷新/重算结果一致');
+  return again;
+}
+
+async function assertSlotsResult(page,spec,community,service,route) {
   const items=availableWindows(community.windows,service,{
     ...spec,travelSeconds:route?.status==='reachable'?route.seconds:0,
   });
@@ -99,6 +115,19 @@ async function timetableInteraction(page,spec,community,service,route) {
   } else equal(await page.locator('#slot-result').getAttribute('data-selected'),'','不可办理时段');
   await visualSettled(page);
   return {rows,selected:expected?.id??null};
+}
+
+async function timetableInteraction(page,spec,community,service,route) {
+  await openFeature(page,'slots');
+  await page.locator('#people').fill(String(spec.people));
+  await page.locator('#refresh-slots').click();
+  return assertSlotsResult(page,spec,community,service,route);
+}
+
+async function directSlotsCheck(page,spec,community,service) {
+  await page.locator('#people').fill(String(spec.people));
+  await page.locator('#refresh-slots').click();
+  return assertSlotsResult(page,spec,community,service,null);
 }
 
 async function configure(context,page,spec) {
@@ -135,6 +164,17 @@ async function geometry(page) {
   });
 }
 
+async function waitCatalogReady(page) {
+  await page.waitForFunction(()=>document.body.dataset.ready==='true');
+  await visualSettled(page);
+}
+
+async function waitDirectReady(page,feature) {
+  await page.waitForFunction(kind=>document.querySelector('#feature-panel')?.dataset.ready==='true'&&
+    document.querySelector('[data-feature="'+kind+'"]')!==null,feature);
+  await visualSettled(page);
+}
+
 export async function examinePage(browser,directory,spec,sample) {
   const server=await openGuide(directory,spec);
   let context;
@@ -147,33 +187,58 @@ export async function examinePage(browser,directory,spec,sample) {
     page.on('pageerror',error=>errors.push(error.message));
     page.on('requestfailed',request=>errors.push(request.url()+' '+request.failure()?.errorText));
     await configure(context,page,spec);
-    const response=await page.goto(server.url,{waitUntil:'domcontentloaded'});
+    const entry=spec.entry??'catalog';
+    const targetUrl=entry==='direct'?buildDirectUrl(server.url,spec):server.url;
+    const response=await page.goto(targetUrl,{waitUntil:'domcontentloaded'});
     equal(response.status(),200,'首页状态');
     equal(await response.headerValue('x-guide-identity'),server.manifest.identity,'页面版本');
-    await page.waitForFunction(()=>document.body.dataset.ready==='true');
-    await visualSettled(page);
-    const initial=await visibleList(page);
-    equal(initial.ids,server.community.services.map(item=>item.id),'首页服务');
-    equal(initial.total,server.community.services.length,'首页数量');
-    const firstGeometry=await geometry(page);
-    const search=await runSearch(page,spec,server.community);
-    const service=server.community.services.find(item=>item.id===spec.service);
-    let route;
-    let slots;
-    const views={home:firstGeometry};
-    for(const action of spec.actions) {
-      if(action==='route') route=await routeInteraction(page,spec,server.community,service);
-      if(action==='slots') slots=await timetableInteraction(page,spec,server.community,service,route);
-      views[action]=await geometry(page);
+
+    let observed;
+    const views={};
+    if(entry==='catalog') {
+      await waitCatalogReady(page);
+      const initial=await visibleList(page);
+      equal(initial.ids,server.community.services.map(item=>item.id),'首页服务');
+      equal(initial.total,server.community.services.length,'首页数量');
+      views.home=await geometry(page);
+      const search=await runSearch(page,spec,server.community);
+      const service=server.community.services.find(item=>item.id===spec.service);
+      let route;
+      let slots;
+      for(const action of spec.actions) {
+        if(action==='route') route=await routeInteraction(page,spec,server.community,service);
+        if(action==='slots') slots=await timetableInteraction(page,spec,server.community,service,route);
+        views[action]=await geometry(page);
+      }
+      observed={initial,search,route:route??null,slots:slots??null};
+    } else if(entry==='home') {
+      await waitCatalogReady(page);
+      const initial=await visibleList(page);
+      equal(initial.ids,server.community.services.map(item=>item.id),'普通首页服务');
+      equal(initial.total,server.community.services.length,'普通首页数量');
+      views.home=await geometry(page);
+      observed={entry:'home',initial};
+    } else {
+      await waitDirectReady(page,spec.feature);
+      const service=server.community.services.find(item=>item.id===spec.service);
+      if(!service) throw new Error('工况服务不存在 '+spec.service);
+      views.home=await geometry(page);
+      views.direct=views.home;
+      let route=null;
+      let slots=null;
+      if(spec.feature==='route') route=await directRouteCheck(page,spec,server.community,service);
+      if(spec.feature==='slots') slots=await directSlotsCheck(page,spec,server.community,service);
+      observed={entry:'direct',feature:spec.feature,route,slots};
     }
     await visualSettled(page);
     const raw=await page.evaluate(readObservation);
     if(errors.length) throw new Error('浏览器运行错误 '+errors.join(' / '));
+    const traceActions=entry==='catalog'?spec.actions:entry==='direct'?[spec.feature]:[];
+    const trace=calculateTrace(raw,server.url,server.manifest,traceActions,{includeSearch:entry==='catalog'});
     return {
       schema:1,identity:server.manifest.identity,layout:server.manifest.layout,
-      name:spec.name,sample,browser:browser.version(),origin:server.url,
-      trace:calculateTrace(raw,server.url,server.manifest,spec.actions),observed:{initial,search,route:route??null,slots:slots??null},
-      views,
+      name:spec.name,sample,browser:browser.version(),origin:server.url,entry,
+      trace,observed,views,
       requests:server.requests.map(item=>({
         path:item.path,status:item.status,length:item.length,elapsed:item.ended===null?null:item.ended-item.started,
       })),

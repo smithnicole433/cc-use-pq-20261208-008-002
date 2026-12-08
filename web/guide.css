@@ -10,6 +10,13 @@ label {display:grid;gap:.25rem;min-width:100px;font-size:.9rem}
 input,select,button {font:inherit;border:1px solid #819c90;background:white;padding:.45rem .55rem;border-radius:.3rem}
 button {cursor:pointer;color:#154e40;font-weight:600}
 button:disabled {opacity:.45;cursor:default}
+a.button-link {display:inline-block;text-decoration:none;border:1px solid #819c90;background:white;padding:.45rem .55rem;border-radius:.3rem;font:inherit;color:#154e40;font-weight:600;cursor:pointer}
+a.button-link:hover {background:#e7f1ec}
+a.button-link.current {background:#215c4e;color:#fff;border-color:#215c4e}
+body.direct-entry #filters,body.direct-entry .summary,body.direct-entry #facility-list {display:none}
+.direct-error {border-left:4px solid #b4452f}
+.direct-error .direct-error-message {font-size:1.05rem;color:#8a2f1d;font-weight:600}
+.direct-error .direct-error-hint {color:#53685e}
 #search {background:#215c4e;color:white}
 .summary {display:flex;align-items:center;justify-content:space-between;padding:.8rem 0}
 #facility-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.7rem}

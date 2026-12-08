@@ -1,4 +1,5 @@
 import {categories,listServices,isOpen,parseClock,timeLabel} from '../domain/community.js';
+import {readDirectLink,DeepLinkError,buildDirectHref,featureLabel} from '../domain/deeplink.js';
 import {make,field,button,select,getJson,alertText,marker} from './dom.js';
 
 const list=document.getElementById('facility-list');
@@ -15,6 +16,7 @@ const state={
   service:null,
   feature:null,
   route:null,
+  direct:null,
   generation:0,
 };
 
@@ -145,8 +147,129 @@ controls.addEventListener('click',event=>{
   else if (action==='close-view') closeFeature();
 });
 
-async function boot() {
-  marker('guide-begin');
+// ---- 可分享直达地址：?service=..&feature=route|slots&day=..&time=..&mode=..&from=..&people=.. ----
+
+function catalogBackLink() {
+  return make('a','返回服务目录',{class:'button-link',id:'back-catalog',href:'/'});
+}
+
+function directSwitchControls(link) {
+  controls.replaceChildren();
+  for (const feature of ['route','slots']) {
+    const current=link.feature===feature;
+    const anchor=make('a',featureLabel(feature),{
+      class:current?'button-link current':'button-link',
+      id:'direct-'+feature+'-link',
+      href:buildDirectHref({...link,feature}),
+    });
+    if (current) anchor.setAttribute('aria-current','page');
+    controls.append(anchor);
+  }
+  controls.append(catalogBackLink());
+}
+
+function showDirectError(error) {
+  const code=error?.code??'invalid-address';
+  const message=error?.message??'直达地址无效。';
+  document.body.classList.add('direct-entry');
+  document.body.dataset.entry='direct';
+  document.body.dataset.ready='error';
+  document.body.dataset.directState='invalid';
+  panel.hidden=false;
+  panel.dataset.ready='error';
+  panel.dataset.directError=code;
+  title.textContent='直达地址无法打开';
+  if (state.direct) directSwitchControls(state.direct);
+  else {
+    controls.replaceChildren();
+    controls.append(catalogBackLink());
+  }
+  const root=make('section','',{class:'feature direct-error','data-direct-error':code,role:'alert'});
+  root.append(make('h2','无法打开该服务地址'));
+  root.append(make('p',message,{class:'direct-error-message'}));
+  root.append(make('p','请返回服务目录，重新选择日期、时间、服务与功能。',{class:'direct-error-hint'}));
+  if (state.direct) {
+    root.append(button('重试打开','direct-retry',{'data-direct-retry':'1'}));
+  }
+  panel.replaceChildren(root);
+  setStatus('直达地址无效：'+message);
+}
+
+panel.addEventListener('click',event=>{
+  if (event.target.closest('[data-direct-retry]')&&state.direct) void bootDirect(state.direct);
+});
+
+async function fetchServiceRecord(id) {
+  const response=await fetch('/data/services/'+encodeURIComponent(id),{cache:'no-store'});
+  if (response.status===404) {
+    throw new DeepLinkError('unknown-service','未找到服务标识为「'+id+'」的设施，请返回目录核对');
+  }
+  if (!response.ok) throw new Error('服务信息暂不可用 '+response.status);
+  return response.json();
+}
+
+function syncDirectUrl(patch) {
+  if (!state.direct) return;
+  state.direct={...state.direct,...patch};
+  try { history.replaceState(null,'',buildDirectHref(state.direct)); } catch { /* 地址同步不可用时忽略 */ }
+}
+
+async function bootDirect(link) {
+  const generation=++state.generation;
+  state.direct=link;
+  state.feature=link.feature;
+  state.route=null;
+  document.body.classList.add('direct-entry');
+  document.body.dataset.entry='direct';
+  document.body.dataset.feature=link.feature;
+  document.body.dataset.directState='loading';
+  document.body.dataset.ready='false';
+  try { history.replaceState(null,'',buildDirectHref(link)); } catch { /* 忽略 */ }
+  title.textContent='正在打开「'+link.service+'」的'+featureLabel(link.feature)+'…';
+  directSwitchControls(link);
+  panel.hidden=false;
+  panel.dataset.ready='false';
+  panel.dataset.directError='';
+  panel.replaceChildren(make('p','正在打开直达地址…',{role:'status',class:'loading'}));
+  setStatus('正在打开直达服务地址');
+  // 直达外壳就绪：home 阶段到此为止，随后的功能脚本与业务数据计入功能阶段。
+  marker('guide-ready');
+  marker(link.feature+'-load-begin');
+  try {
+    const featureModule=link.feature==='route'
+      ? import('./features/wayfinding.js')
+      : import('./features/timetable.js');
+    const serviceRecord=fetchServiceRecord(link.service);
+    const featureData=link.feature==='route'
+      ? getJson('/data/graph')
+      : getJson('/data/windows/'+encodeURIComponent(link.service));
+    const [module,service,data]=await Promise.all([featureModule,serviceRecord,featureData]);
+    if (state.generation!==generation) return;
+    const criteria={day:link.day,minutes:link.minutes,category:'',text:'',
+      openOnly:false,accessibleOnly:false,from:link.from,mode:link.mode,people:link.people};
+    if (link.feature==='route') {
+      module.mountWayfinding(panel,{service,criteria,graph:data,
+        onCalculated(result){state.route=result;syncDirectUrl({from:result.from??link.from,mode:result.mode??link.mode});}});
+    } else {
+      module.mountTimetable(panel,{service,criteria,windows:data,travelSeconds:null,
+        onUpdate(snapshot){syncDirectUrl({people:snapshot.people});}});
+    }
+    if (state.generation!==generation) return;
+    panel.dataset.ready='true';
+    delete panel.dataset.directError;
+    document.body.dataset.ready='true';
+    document.body.dataset.directState='ready';
+    title.textContent=service.title;
+    setStatus('已直达 '+service.title+' · '+featureLabel(link.feature));
+    marker(link.feature+'-load-end');
+    marker('direct-ready');
+  } catch(error) {
+    if (state.generation!==generation) return;
+    showDirectError(error instanceof DeepLinkError?error:new DeepLinkError('load-failed',error.message||'直达内容加载失败'));
+  }
+}
+
+async function bootCatalog() {
   try {
     const data=await getJson('/data/services');
     state.services=data.services;
@@ -160,4 +283,20 @@ async function boot() {
     setStatus('无法加载服务');
   }
 }
-void boot();
+
+async function start() {
+  marker('guide-begin');
+  let link=null;
+  try {
+    link=readDirectLink(location.href);
+  } catch(error) {
+    if (error instanceof DeepLinkError) {
+      showDirectError(error);
+      return;
+    }
+    throw error;
+  }
+  if (link) await bootDirect(link);
+  else await bootCatalog();
+}
+void start();

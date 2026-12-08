@@ -1,0 +1,25 @@
+便民导览发布性能验收
+预算通过
+
+lazy e7d0fc69973b15fb58eb599f4244b9c506510a41f9610fc5ea8453e239c88e92
+  PASS initialGzip 7095.000 / 18000
+  PASS allScriptGzip 12405.000 / 35000
+direct-route-care Chromium 141.0.7390.37
+  PASS homeMs 33.700 / 7000
+  PASS routeMs 19.800 / 3000
+  PASS directReadyMs 53.500 / 10000
+  PASS homeTransfer 8203.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.041 / 0.5
+direct-slots-care Chromium 141.0.7390.37
+  PASS homeMs 25.600 / 7000
+  PASS slotsMs 13.800 / 3000
+  PASS directReadyMs 39.400 / 10000
+  PASS homeTransfer 8203.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.000 / 0.5
+home-catalog Chromium 141.0.7390.37
+  PASS homeMs 41.100 / 7000
+  PASS homeTransfer 9906.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.028 / 0.5

@@ -55,8 +55,8 @@ export function mountWayfinding(container,{service,criteria,graph,onCalculated})
   const root=make('section','',{class:'feature route-feature','data-feature':'route'});
   root.append(serviceHeader(service));
   const form=make('form','',{class:'inline-form'});
-  const origin=select(entrances,'origin','gate');
-  const mode=select([{value:'walk',label:'步行'},{value:'stepfree',label:'无台阶'}],'mode','walk');
+  const origin=select(entrances,'origin',criteria.from??'gate');
+  const mode=select([{value:'walk',label:'步行'},{value:'stepfree',label:'无台阶'}],'mode',criteria.mode??'walk');
   const submit=button('规划路线','calculate-route');
   form.append(field('出发入口',origin),field('出行模式',mode),submit);
   const output=make('div','',{id:'route-result','aria-live':'polite'});

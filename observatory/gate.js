@@ -7,6 +7,7 @@ export const limits={
   searchMs:1500,
   routeMs:3000,
   slotsMs:3000,
+  directReadyMs:10000,
   homeTransfer:600000,
   blockingMs:1300,
   cls:0.5,
@@ -33,6 +34,14 @@ function metric(values) {
 
 function evaluate(key,value,budgets) {
   return {metric:key,value,limit:budgets[key],passed:value<=budgets[key]};
+}
+
+// 各轨迹真实经过的计时阶段：目录轨迹含 search；直达轨迹只有 home+目标功能；
+// 普通首页轨迹只有 home。
+export function expectedPhases(spec) {
+  if(spec.entry==='direct') return ['home',spec.feature];
+  if(spec.entry==='home') return ['home'];
+  return ['home','search',...spec.actions];
 }
 
 export function checkFeatureBoundary(sample,manifest,actions) {
@@ -78,14 +87,19 @@ export function evaluateScenario(spec,samples,manifest,budgets) {
     }
     ids.add(sample.sample);
     versions.add(sample.browser);
-    const phases=sample.trace.segments.map(item=>item.phase);
-    if(JSON.stringify(phases)!==JSON.stringify(['home','search',...spec.actions])) throw new Error('工况动作不匹配');
+    const phases=expectedPhases(spec);
+    const actualPhases=sample.trace.segments.map(item=>item.phase);
+    if(JSON.stringify(actualPhases)!==JSON.stringify(phases)) throw new Error('工况动作不匹配 '+JSON.stringify(actualPhases));
     checkFeatureBoundary(sample,manifest,spec.actions);
   }
   if(ids.size!==spec.samples||versions.size!==1) throw new Error('样本缺失或浏览器版本混用');
   const distributions={};
-  for(const phase of ['home','search',...spec.actions]) {
+  for(const phase of expectedPhases(spec)) {
     distributions[phase+'Ms']=metric(samples.map(sample=>sample.trace.segments.find(item=>item.phase===phase).duration));
+  }
+  if(spec.entry==='direct') {
+    if(samples.some(sample=>!Number.isFinite(sample.trace.directReady))) throw new Error('直达轨迹缺少首次可操作标记');
+    distributions.directReadyMs=metric(samples.map(sample=>sample.trace.directReady));
   }
   distributions.homeTransfer=metric(samples.map(sample=>sample.trace.navigationBytes+sample.trace.groups.home.transferred));
   distributions.blockingMs=metric(samples.map(sample=>Object.values(sample.trace.blocking)

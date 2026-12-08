@@ -20,10 +20,10 @@ function renderList(parent,items,chosen) {
   if (!items.length) parent.append(make('p','当天没有预约时段。'));
 }
 
-export function mountTimetable(container,{service,criteria,windows,travelSeconds}) {
+export function mountTimetable(container,{service,criteria,windows,travelSeconds,onUpdate}) {
   const root=make('section','',{class:'feature timetable-feature','data-feature':'slots'});
   root.append(serviceHeader(service));
-  const people=make('input','',{type:'number',id:'people',min:1,max:12,value:1});
+  const people=make('input','',{type:'number',id:'people',min:1,max:12,value:String(criteria.people??1)});
   const controls=make('div','',{class:'inline-form'});
   controls.append(field('人数',people),button('查看可办理时段','refresh-slots'));
   const list=make('div','',{id:'slots','aria-live':'polite'});
@@ -48,6 +48,9 @@ export function mountTimetable(container,{service,criteria,windows,travelSeconds
       chosen=null;
     }
     marker('slots-update-end');
+    if (typeof onUpdate==='function') {
+      try { onUpdate({people:Number(people.value),chosen,items}); } catch { /* 地址同步失败不影响业务 */ }
+    }
   }
   controls.querySelector('button').addEventListener('click',refresh);
   list.addEventListener('click',event=>{

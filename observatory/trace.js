@@ -46,10 +46,10 @@ function markEntry(marks,name,pick='first') {
   return positive(pick==='last'?found.at(-1).time:found[0].time,name);
 }
 
-export function timeSegments(marks,actions) {
+export function timeSegments(marks,actions,{includeSearch=true}={}) {
   const start=markEntry(marks,'guide-ready');
   const steps=[{phase:'home',begin:0,end:start,duration:start}];
-  const sequence=[['search','search-begin','search-end'],
+  const sequence=[...(includeSearch?[['search','search-begin','search-end']]:[]),
     ...actions.map(action=>[action,action+'-load-begin',action+'-load-end'])];
   let previous=start;
   for(const [phase,beginName,endName] of sequence) {
@@ -143,13 +143,15 @@ export function taskMetrics(entries,segments) {
   return totals;
 }
 
-export function calculateTrace(raw,origin,manifest,actions) {
-  const segments=timeSegments(raw.marks,actions);
+export function calculateTrace(raw,origin,manifest,actions,{includeSearch=true}={}) {
+  const segments=timeSegments(raw.marks,actions,{includeSearch});
   const resources=resourceRecords(raw.resources,origin,manifest,segments);
   const observations=raw.observation;
   const largest=observations.largest.map(item=>positive(item.start,'largest'));
   const paints=observations.paints.map(item=>({name:item.name,time:positive(item.start,'paint')}));
   const fcp=paints.find(item=>item.name==='first-contentful-paint')?.time??null;
+  const directMarks=raw.marks.filter(item=>item.name==='direct-ready');
+  const directReady=directMarks.length?positive(directMarks.at(-1).time,'direct-ready'):null;
   const stageShifts=Object.fromEntries(phases.map(phase=>[
     phase,layoutWindows(observations.shifts.filter(item=>phaseAt(item.start,segments)===phase)),
   ]));
@@ -160,6 +162,7 @@ export function calculateTrace(raw,origin,manifest,actions) {
     stageShifts,
     fcp,
     lcp:largest.length?Math.max(...largest):null,
+    directReady,
     navigationBytes:positive(raw.navigation.transferSize,'navigation'),
     paints,
     rawShifts:observations.shifts,
